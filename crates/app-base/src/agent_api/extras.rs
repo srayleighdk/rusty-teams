@@ -15,6 +15,15 @@ pub fn message_extras(record: &MessageRecord, my_user_id: Option<&str>) -> Messa
                 image_id: image.id,
                 alt: image.alt,
             })
+            .chain(
+                image_files(record)
+                    .into_iter()
+                    .map(|(image_id, preview)| ImageInfo {
+                        image_id,
+                        kind: ImageKind::File,
+                        alt: preview.alt,
+                    }),
+            )
             .collect(),
         reactions: teams_core::reaction_summaries(record, my_user_id)
             .into_iter()
@@ -60,14 +69,57 @@ pub fn message_extras(record: &MessageRecord, my_user_id: Option<&str>) -> Messa
             })
             .collect(),
         cards: teams_core::card_texts(record),
-        links: teams_core::link_preview(record)
-            .into_iter()
-            .map(|preview| LinkInfo {
-                url: preview.url,
-                title: preview.title,
-            })
-            .collect(),
+        links: links(record),
     }
+}
+
+/// Every public link of the body, the one with a preview first. The text
+/// shows only what the anchor says, which Teams shortens for long URLs.
+fn links(record: &MessageRecord) -> Vec<LinkInfo> {
+    let mut links: Vec<LinkInfo> = teams_core::link_preview(record)
+        .into_iter()
+        .map(|preview| LinkInfo {
+            url: preview.url,
+            title: preview.title,
+        })
+        .collect();
+    for url in teams_core::public_links(record) {
+        if !links.iter().any(|link| link.url == url) {
+            links.push(LinkInfo { url, title: None });
+        }
+    }
+    links
+}
+
+/// Images sent as file attachments, with the preview Teams shows for them.
+/// Their ids are `file-<n>`, in the order of the attachments.
+pub fn image_files(record: &MessageRecord) -> Vec<(String, teams_core::ImageRef)> {
+    teams_core::files(record)
+        .into_iter()
+        .filter(|file| file.kind == teams_core::FileKind::Image)
+        .filter_map(|file| file.preview())
+        .enumerate()
+        .map(|(index, preview)| (format!("file-{index}"), preview))
+        .collect()
+}
+
+/// The image behind an `image_id` of [`message_extras`]: an inline image,
+/// a GIF, a sticker or the preview of an image file.
+pub fn find_image(
+    record: &MessageRecord,
+    image_id: &str,
+) -> Option<(teams_core::ImageRef, ImageKind)> {
+    if let Some(image) = teams_core::images(record)
+        .into_iter()
+        .find(|image| image.id == image_id)
+    {
+        let kind = image_kind(image.kind());
+        return Some((image, kind));
+    }
+    image_files(record)
+        .into_iter()
+        .find(|(id, _)| id == image_id)
+        .map(|(_, preview)| (preview, ImageKind::File))
 }
 
 fn file_type(kind: teams_core::FileKind) -> &'static str {
@@ -263,5 +315,67 @@ mod tests {
                 text: "original words".to_owned(),
             }]
         );
+    }
+
+    #[test]
+    fn every_link_keeps_its_full_url_when_teams_shortens_the_text() {
+        let long = "https://design.example.com/file/abc?node-id=12-34&t=xyz";
+        let shortened = MessageRecord {
+            body_html: format!(
+                r#"<p>see <a href="https://news.example.com/story">story</a> and <a href="{long}">https://design.example.com/file/abc?node…</a></p>"#
+            ),
+            ..record()
+        };
+        let extras = message_extras(&shortened, None);
+        assert!(!extras.text.contains("node-id=12-34"), "{}", extras.text);
+        assert_eq!(
+            extras.links,
+            [
+                LinkInfo {
+                    url: "https://news.example.com/story".to_owned(),
+                    title: Some("A story".to_owned()),
+                },
+                LinkInfo {
+                    url: long.to_owned(),
+                    title: None,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn image_files_are_images_with_their_preview() {
+        let with_files = MessageRecord {
+            body_html: r#"<p>bugs</p><attachment id="A"></attachment><attachment id="B"></attachment><attachment id="C"></attachment>"#.to_owned(),
+            attachments_json: serde_json::json!([
+                {"content_type": "reference", "name": "one.jpg", "url": "https://example.sharepoint.com/personal/a/Documents/one.jpg", "text": null, "id": "A"},
+                {"content_type": "reference", "name": "Plan.docx", "url": "https://example.sharepoint.com/personal/a/Documents/Plan.docx", "text": null, "id": "B"},
+                {"content_type": "reference", "name": "two.PNG", "url": "https://example.sharepoint.com/personal/a/Documents/two.PNG", "text": null, "id": "C"}
+            ])
+            .to_string(),
+            links_json: String::new(),
+            ..record()
+        };
+        let extras = message_extras(&with_files, None);
+        let files: Vec<_> = extras
+            .images
+            .iter()
+            .filter(|image| image.kind == ImageKind::File)
+            .map(|image| (image.image_id.as_str(), image.alt.as_deref()))
+            .collect();
+        assert_eq!(
+            files,
+            [("file-0", Some("one.jpg")), ("file-1", Some("two.PNG"))]
+        );
+        assert_eq!(extras.files.len(), 3);
+
+        let (preview, kind) = find_image(&with_files, "file-1").unwrap();
+        assert_eq!(kind, ImageKind::File);
+        assert!(
+            preview
+                .url
+                .ends_with("/driveItem/thumbnails/0/large/content")
+        );
+        assert!(find_image(&with_files, "file-2").is_none());
     }
 }

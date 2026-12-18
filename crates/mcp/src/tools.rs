@@ -405,7 +405,7 @@ impl TeamsTools {
 
     #[tool(
         annotations(read_only_hint = true),
-        description = "Read messages of one allowed chat or channel, oldest first. Returns message_id, sender, sender_id, time (RFC 3339), text (readable text with line breaks, without the quoted reply and without forwarded content), subject, reply_to and, when present: thread_root_id (channel messages: the id of their thread, pass it to read_messages), images (image_id, kind, alt; fetch pixels with get_image), reactions (emoji, count, mine), mentions, files (name, size, type, link), quote, forwarded (the forwarded original messages: message_id, conversation_id, sender, sender_id, time, text), cards (text of cards), links (url, title). Defaults to the 30 newest messages. Pass before_message_id to page backwards, thread_root_id to read one channel thread."
+        description = "Read messages of one allowed chat or channel, oldest first. Returns message_id, sender, sender_id, time (RFC 3339), text (readable text with line breaks, without the quoted reply and without forwarded content), subject, reply_to and, when present: thread_root_id (channel messages: the id of their thread, pass it to read_messages), images (image_id, kind, alt; fetch pixels with get_image), reactions (emoji, count, mine), mentions, files (name, size, type, link), quote, forwarded (the forwarded original messages: message_id, conversation_id, sender, sender_id, time, text), cards (text of cards), links (every link of the message with its full url, and the title when Teams has a preview; the text shows only what the link says, which Teams shortens). Defaults to the 30 newest messages. Pass before_message_id to page backwards, thread_root_id to read one channel thread."
     )]
     async fn read_messages(
         &self,
@@ -619,7 +619,7 @@ impl TeamsTools {
 
     #[tool(
         annotations(read_only_hint = true),
-        description = "Get one image of a message as an image, scaled down to max_edge (default 1568 px). Use the image_id from the images of read_messages or recent_messages. GIFs return their first frame. Works for inline images, GIFs and stickers; files are not downloaded. The image may be fetched from Teams first, which needs a connection."
+        description = "Get one image of a message as an image, scaled down to max_edge (default 1568 px). Use the image_id from the images of read_messages or recent_messages. GIFs return their first frame. Works for inline images, GIFs, stickers and image files (kind file: the preview Teams shows, at most about 800 px); other files are not downloaded. The image may be fetched from Teams first, which needs a connection."
     )]
     async fn get_image(
         &self,

@@ -79,6 +79,8 @@ pub enum ImageKind {
     Inline,
     Gif,
     Sticker,
+    /// An image sent as a file attachment; `get_image` returns its preview.
+    File,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

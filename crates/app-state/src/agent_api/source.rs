@@ -10,7 +10,7 @@ use mcp::{
 use store::{MessageRecord, Store};
 use teams_core::CoreEvent;
 
-use super::extras::{image_kind, message_extras};
+use super::extras::{find_image, message_extras};
 use super::image_scale::downscale;
 use crate::backend::Engine;
 
@@ -110,9 +110,7 @@ impl TeamsSource for AppSource {
     ) -> SourceFuture<'a, EncodedImage> {
         Box::pin(async move {
             let engine = self.engine()?;
-            let image = teams_core::images(message)
-                .into_iter()
-                .find(|image| image.id == image_id)
+            let (image, kind) = find_image(message, image_id)
                 .ok_or_else(|| SourceError::Failed(format!("unknown image_id {image_id}")))?;
             let mut events = engine.subscribe();
             if engine.image(image.key()).is_none() {
@@ -134,7 +132,6 @@ impl TeamsSource for AppSource {
                     })?
                 }
             };
-            let kind = image.kind();
             let scaled = tokio::task::spawn_blocking(move || downscale(&stored.bytes, max_edge))
                 .await
                 .map_err(|error| SourceError::Failed(error.to_string()))?
@@ -142,7 +139,7 @@ impl TeamsSource for AppSource {
             Ok(EncodedImage {
                 bytes: scaled.bytes,
                 mime_type: scaled.mime_type.to_owned(),
-                kind: image_kind(kind),
+                kind,
                 alt: image.alt,
                 width: scaled.width,
                 height: scaled.height,
